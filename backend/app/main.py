@@ -1078,13 +1078,11 @@ async def get_my_documents(request: Request):
     # durable Supabase records directly so a restart cannot hide documents
     # even if the startup cache rebuild is delayed or unavailable.
     try:
-        local_ids = {str(doc.get("id")) for doc in docs}
+        remote_docs = {}
         for remote in supabase_persistence.list_documents():
             if str(remote.get("user_id")) != str(current_user["id"]):
                 continue
-            if str(remote.get("id")) in local_ids:
-                continue
-            docs.append({
+            remote_docs[str(remote.get("id"))] = {
                 "id": remote.get("id"),
                 "user_id": remote.get("user_id"),
                 "filename": remote.get("filename", ""),
@@ -1093,7 +1091,10 @@ async def get_my_documents(request: Request):
                 "total_pages": int(remote.get("total_pages") or 0),
                 "total_chunks": int(remote.get("total_chunks") or 0),
                 "uploaded_at": remote.get("uploaded_at", 0),
-            })
+            }
+        docs = [remote_docs.get(str(doc.get("id")), doc) for doc in docs]
+        local_ids = {str(doc.get("id")) for doc in docs}
+        docs.extend(doc for doc_id, doc in remote_docs.items() if doc_id not in local_ids)
         docs.sort(key=lambda item: float(item.get("uploaded_at") or 0), reverse=True)
     except Exception as exc:
         print(f"[Supabase Warning] Durable document list merge failed: {exc}")
