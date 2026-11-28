@@ -1074,6 +1074,29 @@ async def get_my_documents(request: Request):
     if not current_user:
         return {"documents": []}
     docs = get_user_documents(current_user["id"])
+    # Render's compatibility SQLite database may be ephemeral. Merge the
+    # durable Supabase records directly so a restart cannot hide documents
+    # even if the startup cache rebuild is delayed or unavailable.
+    try:
+        local_ids = {str(doc.get("id")) for doc in docs}
+        for remote in supabase_persistence.list_documents():
+            if str(remote.get("user_id")) != str(current_user["id"]):
+                continue
+            if str(remote.get("id")) in local_ids:
+                continue
+            docs.append({
+                "id": remote.get("id"),
+                "user_id": remote.get("user_id"),
+                "filename": remote.get("filename", ""),
+                "subject": remote.get("subject", ""),
+                "unit": remote.get("unit") or "1",
+                "total_pages": int(remote.get("total_pages") or 0),
+                "total_chunks": int(remote.get("total_chunks") or 0),
+                "uploaded_at": remote.get("uploaded_at", 0),
+            })
+        docs.sort(key=lambda item: float(item.get("uploaded_at") or 0), reverse=True)
+    except Exception as exc:
+        print(f"[Supabase Warning] Durable document list merge failed: {exc}")
     return {"documents": docs}
 
 
